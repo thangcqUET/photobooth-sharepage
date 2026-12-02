@@ -1,0 +1,38 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-0000000000c2",
+    "media_type": "collage",
+    "path": "sessions/collage.jpg",
+    "size": 12719,
+    "created_at": null,
+    "urls": [],
+    "session_mode": "collage",
+    "edited": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-0000000000b1",
+    "media_type": "image",
+    "path": "sessions/edited-2.jpg",
+    "size": 15943,
+    "created_at": null,
+    "urls": [],
+    "session_mode": "collage",
+    "original_path": "sessions/original-2.jpg",
+    "original_size": 14001,
+    "original_urls": [],
+    "edited": false
+  },
+  {
+    "id": "00000000-0000-4000-8000-0000000000b2",
+    "media_type": "image",
+    "path": "sessions/edited-1.jpg",
+    "size": 15642,
+    "created_at": null,
+    "urls": [],
+    "session_mode": "collage",
+    "original_path": "sessions/original-1.jpg",
+    "original_size": 13773,
+    "original_urls": [],
+    "edited": true
+  }
+]

@@ -34,6 +34,46 @@
         </template>
       </header>
 
+      <!-- Bulk ZIP download of the whole session (collage/edited/video/originals) -->
+      <div v-if="manifestLoaded && sessionZipItems.length > 0" class="bulk-section">
+        <template v-if="zipParts.length <= 1">
+          <a v-if="zipState[0]?.url" class="btn-primary btn-bulk" :href="zipState[0].url" :download="zipState[0].filename">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+            {{ $t('BTN_DOWNLOAD_ALL') }} · {{ humanSize(zipTotalSize) }}
+          </a>
+          <button v-else class="btn-primary btn-bulk" type="button" :disabled="zipState[0]?.state === 'building'" @click="prepareZip(0)">
+            <q-spinner-dots v-if="zipState[0]?.state === 'building'" color="grey-5" size="18px" />
+            <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+            {{ zipState[0]?.state === 'building'
+              ? $t('MSG_ZIP_PREPARING', { done: zipState[0]?.progress ?? 0, total: sessionZipItems.length })
+              : `${$t('BTN_DOWNLOAD_ALL')} · ${humanSize(zipTotalSize)}` }}
+          </button>
+          <div v-if="zipState[0]?.state === 'building'" class="zip-hint">{{ $t('MSG_ZIP_HINT') }}</div>
+          <div v-if="zipError[0]" class="zip-error">{{ zipError[0] }}</div>
+        </template>
+
+        <template v-else>
+          <div class="zip-parts-label">{{ $t('MSG_ZIP_PARTS_LABEL', { count: zipParts.length }) }}</div>
+          <div class="zip-parts">
+            <div v-for="(part, idx) in zipParts" :key="idx" class="zip-part">
+              <a v-if="zipState[idx]?.url" class="btn-primary btn-bulk" :href="zipState[idx].url" :download="zipState[idx].filename">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                {{ $t('BTN_DOWNLOAD_PART', { index: idx + 1 }) }} · {{ humanSize(partSize(part)) }}
+              </a>
+              <button v-else class="btn-primary btn-bulk" type="button" :disabled="zipState[idx]?.state === 'building'" @click="prepareZip(idx)">
+                <q-spinner-dots v-if="zipState[idx]?.state === 'building'" color="grey-5" size="18px" />
+                <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                {{ zipState[idx]?.state === 'building'
+                  ? $t('MSG_ZIP_PREPARING', { done: zipState[idx]?.progress ?? 0, total: part.length })
+                  : `${$t('BTN_DOWNLOAD_PART', { index: idx + 1 })} · ${humanSize(partSize(part))}` }}
+              </button>
+              <div v-if="zipError[idx]" class="zip-error">{{ zipError[idx] }}</div>
+            </div>
+          </div>
+        </template>
+        <div class="zip-note">{{ $t('MSG_ZIP_UNZIP_NOTE') }}</div>
+      </div>
+
       <!-- Collage / animation blocks (only when present in the manifest) -->
       <div v-if="!originalsOnly && (!manifestLoaded || collageItems.length > 0)" class="hero-section">
         <div v-if="!manifestLoaded" class="hero-block">
@@ -54,7 +94,8 @@
               v-show="getImageState(item) === 'loaded'"
               :src="mediaUrl(item)"
               :data-img-id="item.id"
-              class="hero-image"
+              class="hero-image viewable"
+              @click="openPreview(item, collageItems)"
               @load="onImgLoaded(item)"
               @error="onImgError(item)"
             />
@@ -66,9 +107,18 @@
               <q-btn size="sm" flat dense :label="$t('BTN_RETRY')" @click="retryImage(item)" />
             </div>
           </template>
+          <button
+            v-if="item.media_type === 'video' || item.media_type === 'animation'"
+            class="expand-btn"
+            type="button"
+            :aria-label="$t('BTN_VIEW_LARGE')"
+            @click="openPreview(item, collageItems)"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+          </button>
           <div class="hero-actions">
             <a class="btn-primary" :href="mediaUrl(item)" :download="downloadName(item)" @click="onDownloadClick($event, item)">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg> {{ brand.messages.download_photo || $t('BTN_DOWNLOAD') }}
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg> {{ $t('BTN_DOWNLOAD') }}
             </a>
           </div>
         </div>
@@ -96,6 +146,9 @@
               preload="metadata"
               class="video-player"
             />
+            <button class="expand-btn" type="button" :aria-label="$t('BTN_VIEW_LARGE')" @click="openPreview(item, videoItems)">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+            </button>
             <a class="strip-download-btn" :href="mediaUrl(item)" :download="downloadName(item)" @click="onDownloadClick($event, item)">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
               {{ $t('BTN_DOWNLOAD') }}
@@ -119,7 +172,7 @@
         <div v-else-if="stripItems.length > 0" class="photo-grid">
           <div v-for="item in stripItems" :key="item.id" class="photo-card">
             <!-- Video thumbnail -->
-            <div v-if="item.media_type === 'video'" class="strip-video-thumb">
+            <div v-if="item.media_type === 'video'" class="strip-video-thumb viewable" @click="openPreview(item, stripItems)">
               <img v-if="item.thumbnail" :src="'./' + item.thumbnail" class="strip-image" loading="lazy" @error="(e: Event) => { (e.target as HTMLElement).style.display='none' }" />
               <div class="strip-video-icon">
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
@@ -130,9 +183,10 @@
               <img
                 :src="mediaUrl(item)"
                 :data-img-id="item.id"
-                class="strip-image"
+                class="strip-image viewable"
                 :class="{ 'is-loaded': getImageState(item) === 'loaded' }"
                 loading="lazy"
+                @click="openPreview(item, stripItems)"
                 @load="onImgLoaded(item)"
                 @error="onImgError(item)"
               />
@@ -159,26 +213,30 @@
         </div>
       </div>
 
-      <!-- Original photos -->
+      <!-- Original photos (grid previews processed/thumbnail, tap opens the raw original) -->
       <div v-if="manifestLoaded && originalItems.length > 0" class="originals-section">
         <div class="section-label">{{ $t('LABEL_ORIGINAL_PHOTOS') }}</div>
         <div class="photo-grid">
           <div v-for="item in originalItems" :key="'orig-' + item.id" class="photo-card">
-            <video
-              v-if="item.media_type === 'video' || item.media_type === 'animation'"
-              :src="originalUrl(item)"
-              controls
-              playsinline
-              preload="metadata"
-              class="strip-image"
-            />
+            <template v-if="item.media_type === 'video' || item.media_type === 'animation'">
+              <video
+                :src="origPreviewUrl(item)"
+                :poster="thumbUrl(item) || undefined"
+                controls
+                playsinline
+                preload="metadata"
+                class="strip-image orig-video"
+              />
+              <button class="orig-view-btn" type="button" @click="openOriginal(item, originalItems)">{{ $t('BTN_VIEW_ORIGINAL') }}</button>
+            </template>
             <template v-else>
               <img
-                :src="originalUrl(item)"
+                :src="origPreviewUrl(item)"
                 :data-orig-id="item.id"
-                class="strip-image"
+                class="strip-image orig-clickable"
                 :class="{ 'is-loaded': getOrigState(item) === 'loaded' }"
                 loading="lazy"
+                @click="openOriginal(item, originalItems)"
                 @load="onOrigLoaded(item)"
                 @error="onOrigError(item)"
               />
@@ -235,6 +293,53 @@
 
     </div>
 
+    <!-- Media lightbox: preview (processed) or raw original, swipe/arrows to browse -->
+    <q-dialog v-model="lightboxOpen" maximized transition-show="fade" transition-hide="fade">
+      <div
+        class="orig-lightbox"
+        @click.self="lightboxOpen = false"
+        @touchstart.passive="onLightboxTouchStart"
+        @touchend.passive="onLightboxTouchEnd"
+      >
+        <button class="orig-lightbox-close" type="button" aria-label="Close" @click="lightboxOpen = false">&times;</button>
+        <button
+          v-if="lightboxList.length > 1"
+          class="orig-lightbox-nav orig-lightbox-nav--prev"
+          type="button"
+          :aria-label="$t('BTN_PREV')"
+          @click.stop="lightboxPrev"
+        >&#8249;</button>
+        <button
+          v-if="lightboxList.length > 1"
+          class="orig-lightbox-nav orig-lightbox-nav--next"
+          type="button"
+          :aria-label="$t('BTN_NEXT')"
+          @click.stop="lightboxNext"
+        >&#8250;</button>
+        <template v-if="lightboxCurrent">
+          <video
+            v-if="lightboxCurrent.media_type === 'video' || lightboxCurrent.media_type === 'animation'"
+            :key="'v-' + lightboxUrl(lightboxCurrent)"
+            :src="lightboxUrl(lightboxCurrent)"
+            controls
+            autoplay
+            playsinline
+            class="orig-lightbox-media"
+          />
+          <img v-else :key="'i-' + lightboxUrl(lightboxCurrent)" :src="lightboxUrl(lightboxCurrent)" class="orig-lightbox-media" alt="" />
+          <a
+            class="orig-lightbox-download"
+            :href="lightboxDownloadUrl"
+            :download="lightboxDownloadName"
+            @click="lightboxUseOriginal ? onOrigDownloadClick($event, lightboxCurrent) : onDownloadClick($event, lightboxCurrent)"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+            {{ $t('BTN_DOWNLOAD') }}
+          </a>
+        </template>
+      </div>
+    </q-dialog>
+
     <!-- Version badge -->
     <div class="version-badge">{{ BUILD_TIME }}</div>
   </q-page>
@@ -243,11 +348,14 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { buildZip, ensureSizes, humanSize, partSize, splitIntoParts, triggerDownload, uniqueEntryName, type ZipItem } from 'src/util/downloadZip'
 
 declare global { interface Window { dataLayer?: Record<string, unknown>[] } }
 
 const BUILD_TIME = __BUILD_TIME__
 const route = useRoute()
+const { t } = useI18n()
 const GTM_ID = (import.meta.env.VITE_GTM_ID as string) || ''
 
 function trackEvent(event: string, data: Record<string, unknown> = {}) {
@@ -278,13 +386,16 @@ interface SessionManifestItem {
   id: string
   media_type: string
   path: string
+  size?: number
   thumbnail?: string
   urls?: string[]
+  unprocessed_path?: string
   original_path?: string
   original_size?: number
   original_urls?: string[]
   session_mode?: string
   edited?: boolean
+  filter?: { image_filter?: string; filter_intensity?: number }
 }
 
 interface BrandData {
@@ -332,6 +443,17 @@ const fatalErrorSub = ref('')
 
 const POLL_INTERVAL_MS = 3000
 
+type ZipPartState = { state: 'idle' | 'building' | 'ready'; progress: number; url?: string; filename?: string }
+const zipState = ref<Record<number, ZipPartState>>({})
+const zipError = ref<Record<number, string>>({})
+const objectUrls: string[] = []
+
+const lightboxOpen = ref(false)
+const lightboxList = ref<SessionManifestItem[]>([])
+const lightboxIndex = ref(0)
+const lightboxUseOriginal = ref(false)
+const lightboxTouchStartX = ref<number | null>(null)
+
 function getImageState(item: SessionManifestItem): ImageState {
   return imageStates.value[item.id]?.state ?? 'loading'
 }
@@ -361,12 +483,23 @@ function scheduleRetry(key: string, url: string, selector: string, delay: number
 
 const collageItems = computed(() => sessionItems.value.filter(i => i.media_type === 'collage' || i.media_type === 'animation'))
 const videoItems = computed(() => sessionItems.value.filter(i => i.media_type === 'video'))
-const hasEditedMetadata = computed(() => sessionItems.value.some(i => typeof i.edited === 'boolean'))
+
+function isItemEdited(item: { edited?: boolean; filter?: { image_filter?: string; filter_intensity?: number } }): boolean {
+  if (typeof item.edited === 'boolean') return item.edited
+  if (item.filter) {
+    const name = item.filter.image_filter
+    if (!name) return true
+    const intensity = item.filter.filter_intensity ?? 1
+    return name !== 'original' && intensity > 0
+  }
+  return true
+}
+
 const stripItems = computed(() => {
   const candidates = sessionItems.value.filter(
     (i) => i.media_type !== 'collage' && i.media_type !== 'animation' && i.media_type !== 'video',
   )
-  return hasEditedMetadata.value ? candidates.filter((i) => i.edited === true) : candidates
+  return candidates.filter((i) => isItemEdited(i))
 })
 
 const pendingImageCount = computed(() => {
@@ -377,7 +510,7 @@ const pendingImageCount = computed(() => {
   }).length
 })
 
-const originalItems = computed(() => sessionItems.value.filter(i => !!i.original_path))
+const originalItems = computed(() => sessionItems.value.filter(i => !!i.original_path && i.media_type !== 'video' && i.media_type !== 'animation'))
 
 /**
  * Selfbooth manifests only contain still captures. Show/download the camera
@@ -398,6 +531,34 @@ const pendingOrigCount = computed(() => {
       return s !== undefined && s.state !== 'loaded'
     }).length
 })
+
+/** Whole-session ZIP grouped into collage/edited/video/originals folders. */
+const sessionZipItems = computed<ZipItem[]>(() => {
+  const used = new Set<string>()
+  const out: ZipItem[] = []
+  const add = (item: SessionManifestItem, folder: string, path: string | undefined, size: number | undefined, name: string) => {
+    if (!path) return
+    const entry: ZipItem = {
+      id: `${folder}:${item.id}`,
+      path,
+      media_type: item.media_type,
+      entryPath: uniqueEntryName(used, folder, name, item.id),
+    }
+    if (size !== undefined) entry.size = size
+    out.push(entry)
+  }
+
+  for (const item of collageItems.value) add(item, 'collage', item.path, item.size, downloadName(item))
+  for (const item of stripItems.value) add(item, 'edited', item.path, item.size, downloadName(item))
+  for (const item of videoItems.value) add(item, 'video', item.path, item.size, downloadName(item))
+  for (const item of originalItems.value) {
+    add(item, 'originals', item.original_path, item.original_size, originalDownloadName(item))
+  }
+  return out
+})
+
+const zipParts = computed(() => splitIntoParts(sessionZipItems.value))
+const zipTotalSize = computed(() => sessionZipItems.value.reduce((sum, item) => sum + (item.size ?? 0), 0))
 
 async function loadBrand() {
   try {
@@ -424,6 +585,7 @@ async function fetchSession() {
         manifestLoaded.value = true
         loadingPhase.value = 'gallery'
         if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null }
+        void ensureSizes(sessionZipItems.value)
         trackEvent('page_view', { session_id: sessionId.value, item_count: sessionItems.value.length, brand_name: brand.value.brand_name })
         return
       }
@@ -497,8 +659,90 @@ function originalUrl(item: SessionManifestItem): string {
   return `./${item.original_path}`
 }
 
+/** Grid preview: selfbooth uses its thumbnail; other modes use unprocessed, else processed when not edited, else the raw original. */
+function origPreviewUrl(item: SessionManifestItem): string {
+  if (item.session_mode === 'selfbooth') {
+    if (item.thumbnail) return `./${item.thumbnail}`
+    if (item.original_path) return `./${item.original_path}`
+    return mediaUrl(item)
+  }
+  if (item.unprocessed_path) return `./${item.unprocessed_path}`
+  if (!isItemEdited(item)) return mediaUrl(item)
+  if (item.original_path) return `./${item.original_path}`
+  return mediaUrl(item)
+}
+
 function originalDownloadName(item: SessionManifestItem): string {
   return item.original_path?.split('/').pop() || downloadName(item)
+}
+
+const lightboxCurrent = computed(() => lightboxList.value[lightboxIndex.value] ?? null)
+
+const lightboxDownloadUrl = computed(() => {
+  const item = lightboxCurrent.value
+  if (!item) return ''
+  return lightboxUseOriginal.value ? originalUrl(item) : mediaUrl(item)
+})
+
+const lightboxDownloadName = computed(() => {
+  const item = lightboxCurrent.value
+  if (!item) return 'download'
+  return lightboxUseOriginal.value ? originalDownloadName(item) : downloadName(item)
+})
+
+function lightboxUrl(item: SessionManifestItem | null): string {
+  if (!item) return ''
+  return lightboxUseOriginal.value ? originalUrl(item) : mediaUrl(item)
+}
+
+function openViewer(item: SessionManifestItem, useOriginal: boolean, list: SessionManifestItem[] = []) {
+  trackEvent(useOriginal ? 'view_original' : 'view_photo', { media_type: item.media_type, item_id: item.id })
+  const items = list.length > 0 ? list : [item]
+  const index = items.findIndex((entry) => entry.id === item.id)
+  lightboxUseOriginal.value = useOriginal
+  lightboxList.value = items
+  lightboxIndex.value = index >= 0 ? index : 0
+  lightboxOpen.value = true
+}
+
+function openPreview(item: SessionManifestItem, list: SessionManifestItem[] = []) {
+  openViewer(item, false, list)
+}
+
+function openOriginal(item: SessionManifestItem, list: SessionManifestItem[] = []) {
+  openViewer(item, true, list)
+}
+
+function lightboxNext() {
+  if (lightboxList.value.length < 2) return
+  lightboxIndex.value = (lightboxIndex.value + 1) % lightboxList.value.length
+}
+
+function lightboxPrev() {
+  if (lightboxList.value.length < 2) return
+  lightboxIndex.value = (lightboxIndex.value - 1 + lightboxList.value.length) % lightboxList.value.length
+}
+
+function onLightboxTouchStart(event: TouchEvent) {
+  lightboxTouchStartX.value = event.changedTouches[0]?.clientX ?? null
+}
+
+function onLightboxTouchEnd(event: TouchEvent) {
+  const startX = lightboxTouchStartX.value
+  lightboxTouchStartX.value = null
+  if (startX === null) return
+  const endX = event.changedTouches[0]?.clientX ?? startX
+  const deltaX = endX - startX
+  if (Math.abs(deltaX) < 50) return
+  if (deltaX < 0) lightboxNext()
+  else lightboxPrev()
+}
+
+function onLightboxKeydown(event: KeyboardEvent) {
+  if (!lightboxOpen.value) return
+  if (event.key === 'ArrowRight') lightboxNext()
+  else if (event.key === 'ArrowLeft') lightboxPrev()
+  else if (event.key === 'Escape') lightboxOpen.value = false
 }
 
 function isIOS(): boolean {
@@ -576,7 +820,7 @@ function onOrigError(item: SessionManifestItem) {
   imageStates.value[key] = { state, retries: nextRetry }
 
   const delay = IMAGE_RETRY_DELAYS[nextRetry - 1] ?? IMAGE_RETRY_INTERVAL_MS
-  scheduleRetry(key, originalUrl(item), `img[data-orig-id="${item.id}"]`, delay)
+  scheduleRetry(key, origPreviewUrl(item), `img[data-orig-id="${item.id}"]`, delay)
 }
 
 function retryOrig(item: SessionManifestItem) {
@@ -585,7 +829,35 @@ function retryOrig(item: SessionManifestItem) {
   imageStates.value[key] = { state: 'loading', retries: 0 }
   const el = document.querySelector<HTMLImageElement>(`img[data-orig-id="${item.id}"]`)
   if (el) {
-    el.src = withCacheBust(originalUrl(item))
+    el.src = withCacheBust(origPreviewUrl(item))
+  }
+}
+
+async function prepareZip(partIndex: number) {
+  const part = zipParts.value[partIndex]
+  if (!part) return
+
+  zipState.value[partIndex] = { state: 'building', progress: 0 }
+  delete zipError.value[partIndex]
+
+  try {
+    await ensureSizes(part)
+    const { data, failed } = await buildZip(part, (done) => {
+      zipState.value[partIndex] = { state: 'building', progress: done }
+    })
+
+    const blob = new Blob([data as BlobPart], { type: 'application/zip' })
+    const url = URL.createObjectURL(blob)
+    objectUrls.push(url)
+    const suffix = zipParts.value.length > 1 ? `_part${partIndex + 1}` : ''
+    const filename = `moc-session_${sessionId.value ?? 'session'}${suffix}.zip`
+    zipState.value[partIndex] = { state: 'ready', progress: part.length, url, filename }
+    triggerDownload(url, filename)
+    if (failed > 0) zipError.value[partIndex] = t('MSG_ZIP_SKIPPED', { count: failed })
+  } catch (err) {
+    console.error('zip build failed', err)
+    zipState.value[partIndex] = { state: 'idle', progress: 0 }
+    zipError.value[partIndex] = t('MSG_ZIP_ERROR')
   }
 }
 
@@ -595,6 +867,10 @@ function restartLoading() {
   manifestLoaded.value = false
   sessionItems.value = []
   imageStates.value = {}
+  zipState.value = {}
+  zipError.value = {}
+  for (const url of objectUrls) URL.revokeObjectURL(url)
+  objectUrls.length = 0
   clearAllRetryTimers()
   if (!refreshTimer) {
     void fetchSession()
@@ -640,6 +916,7 @@ async function shareCopyLink() {
 onMounted(() => {
   initGTM()
   console.log('[sharepage] build:', BUILD_TIME)
+  window.addEventListener('keydown', onLightboxKeydown)
   void loadBrand()
   if (sessionId.value) {
     void fetchSession()
@@ -652,6 +929,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopPolling()
   clearAllRetryTimers()
+  window.removeEventListener('keydown', onLightboxKeydown)
+  for (const url of objectUrls) URL.revokeObjectURL(url)
 })
 </script>
 
@@ -826,6 +1105,68 @@ onBeforeUnmount(() => {
   box-shadow: 0 2px 12px rgba(169,204,227,0.3);
 }
 .strip-download-btn:active { opacity: 0.85; transform: scale(0.97); }
+
+/* ── Originals preview / lightbox ── */
+
+.orig-clickable { cursor: zoom-in; }
+.orig-video { opacity: 1; }
+.viewable { cursor: zoom-in; }
+.hero-block, .video-card { position: relative; }
+.expand-btn {
+  position: absolute; top: 12px; right: 12px; z-index: 3;
+  width: 36px; height: 36px; border-radius: 50%; border: none;
+  background: rgba(0,0,0,0.45); color: #fff; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.expand-btn:active { opacity: 0.8; }
+.orig-view-btn {
+  margin-top: 6px; padding: 6px 10px; border: 1px solid rgba(169,204,227,0.5);
+  border-radius: 16px; background: rgba(255,255,255,0.8); color: #2D2D2D;
+  font-size: 0.75rem; font-weight: 600; cursor: pointer;
+}
+
+.orig-lightbox {
+  position: relative;
+  width: 100vw; height: 100vh; background: rgba(0,0,0,0.92);
+  display: flex; align-items: center; justify-content: center; padding: 16px 16px 84px; box-sizing: border-box;
+  touch-action: pan-y;
+}
+.orig-lightbox-media {
+  max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px;
+}
+.orig-lightbox-close {
+  position: absolute; top: 12px; right: 16px; z-index: 2;
+  width: 40px; height: 40px; border-radius: 50%; border: none;
+  background: rgba(255,255,255,0.15); color: #fff; font-size: 26px; line-height: 1;
+  cursor: pointer;
+}
+.orig-lightbox-nav {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 2;
+  width: 44px; height: 44px; border-radius: 50%; border: none;
+  background: rgba(255,255,255,0.15); color: #fff; font-size: 30px; line-height: 1;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.orig-lightbox-nav--prev { left: 12px; }
+.orig-lightbox-nav--next { right: 12px; }
+.orig-lightbox-download {
+  position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 11px 26px; border-radius: 24px; text-decoration: none;
+  background: linear-gradient(135deg, #A9CCE3, #FED7C3); color: #2D2D2D;
+  font-size: 0.95rem; font-weight: 700; box-shadow: 0 2px 16px rgba(169,204,227,0.35);
+}
+.orig-lightbox-download:active { opacity: 0.85; transform: translateX(-50%) scale(0.97); }
+
+/* ── Bulk ZIP ── */
+
+.bulk-section { margin-bottom: 20px; }
+.btn-bulk { width: 100%; justify-content: center; }
+.zip-parts-label { font-size: 0.8rem; color: #6B8299; margin-bottom: 8px; }
+.zip-parts { display: flex; flex-direction: column; gap: 8px; }
+.zip-part { display: flex; flex-direction: column; align-items: stretch; }
+.zip-hint { color: #6B8299; font-size: 0.75rem; margin-top: 6px; text-align: center; }
+.zip-error { color: #B23A3A; font-size: 0.75rem; margin-top: 4px; text-align: center; }
+.zip-note { color: #6B8299; font-size: 0.75rem; margin-top: 8px; text-align: center; }
 
 /* ── Sync status ── */
 

@@ -1,0 +1,141 @@
+{
+  "event": {
+    "id": "00000000-0000-4000-8000-0000000000e2",
+    "name": "Sự kiện demo selfbooth + collage",
+    "description": "Test ảnh gốc: selfbooth dùng thumbnail, collage dùng unprocessed hoặc processed/original khi thiếu unprocessed",
+    "status": "closed",
+    "started_at": "2026-12-02T10:00:00",
+    "ended_at": null,
+    "published_at": null,
+    "created_at": "2026-12-02T10:00:00",
+    "updated_at": "2026-12-02T10:00:00",
+    "mediaitem_count": 9,
+    "duration_hours": 0.0,
+    "overdue": false
+  },
+  "sessions": [
+    {
+      "job_identifier": "00000000-0000-4000-8000-0000000000f1",
+      "created_at": "2026-12-02T10:00:00",
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-0000000000d1",
+          "media_type": "image",
+          "path": "sessions/edited-1.jpg",
+          "size": 15642,
+          "created_at": null,
+          "urls": [],
+          "thumbnail": "sessions/selfbooth-1.thumb.jpg",
+          "original_path": "sessions/original-1.jpg",
+          "original_size": 13773,
+          "original_urls": [],
+          "edited": false
+        },
+        {
+          "id": "00000000-0000-4000-8000-0000000000d2",
+          "media_type": "image",
+          "path": "sessions/edited-2.jpg",
+          "size": 15943,
+          "created_at": null,
+          "urls": [],
+          "thumbnail": "sessions/selfbooth-2.thumb.jpg",
+          "original_path": "sessions/original-2.jpg",
+          "original_size": 14001,
+          "original_urls": [],
+          "edited": false
+        }
+      ]
+    },
+    {
+      "job_identifier": "00000000-0000-4000-8000-0000000000f2",
+      "created_at": "2026-12-02T11:00:00",
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-0000000000c1",
+          "media_type": "collage",
+          "path": "sessions/collage.jpg",
+          "size": 12719,
+          "created_at": null,
+          "urls": [],
+          "edited": true
+        },
+        {
+          "id": "00000000-0000-4000-8000-0000000000a1",
+          "media_type": "image",
+          "path": "sessions/edited-1.jpg",
+          "size": 15642,
+          "created_at": null,
+          "urls": [],
+          "unprocessed_path": "sessions/unprocessed-1.jpg",
+          "original_path": "sessions/original-1.jpg",
+          "original_size": 13773,
+          "original_urls": [],
+          "edited": true
+        },
+        {
+          "id": "00000000-0000-4000-8000-0000000000a2",
+          "media_type": "image",
+          "path": "sessions/edited-2.jpg",
+          "size": 15943,
+          "created_at": null,
+          "urls": [],
+          "original_path": "sessions/original-2.jpg",
+          "original_size": 14001,
+          "original_urls": [],
+          "edited": false
+        },
+        {
+          "id": "00000000-0000-4000-8000-0000000000a3",
+          "media_type": "image",
+          "path": "sessions/edited-1.jpg",
+          "size": 15642,
+          "created_at": null,
+          "urls": [],
+          "original_path": "sessions/original-1.jpg",
+          "original_size": 13773,
+          "original_urls": [],
+          "edited": true
+        }
+      ]
+    },
+    {
+      "job_identifier": "00000000-0000-4000-8000-0000000000f3",
+      "created_at": "2026-12-02T12:00:00",
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-0000000000c2",
+          "media_type": "collage",
+          "path": "sessions/collage.jpg",
+          "size": 12719,
+          "created_at": null,
+          "urls": [],
+          "edited": true
+        },
+        {
+          "id": "00000000-0000-4000-8000-0000000000b1",
+          "media_type": "image",
+          "path": "sessions/edited-2.jpg",
+          "size": 15943,
+          "created_at": null,
+          "urls": [],
+          "original_path": "sessions/original-2.jpg",
+          "original_size": 14001,
+          "original_urls": [],
+          "edited": false
+        },
+        {
+          "id": "00000000-0000-4000-8000-0000000000b2",
+          "media_type": "image",
+          "path": "sessions/edited-1.jpg",
+          "size": 15642,
+          "created_at": null,
+          "urls": [],
+          "original_path": "sessions/original-1.jpg",
+          "original_size": 13773,
+          "original_urls": [],
+          "edited": true
+        }
+      ]
+    }
+  ]
+}

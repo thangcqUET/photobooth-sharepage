@@ -39,14 +39,14 @@
         <div v-if="manifestLoaded && totalItems > 0" class="bulk-section">
           <template v-if="zipParts.length <= 1">
             <a v-if="zipState[0]?.url" class="btn-download btn-download-wide" :href="zipState[0].url" :download="zipState[0].filename">
-              <DownloadIcon /> Tải tất cả file · {{ humanSize(totalSize) }}
+              <DownloadIcon /> Tải tất cả file · {{ humanSize(zipTotalSize) }}
             </a>
             <button v-else class="btn-download btn-download-wide" :disabled="zipState[0]?.state === 'building'" @click="prepareZip(0)">
               <q-spinner-dots v-if="zipState[0]?.state === 'building'" size="18px" />
               <PackageIcon v-else />
-              {{ zipState[0]?.state === 'building' ? `Đang chuẩn bị file... ${zipState[0]?.progress ?? 0}/${allItems.length}` : `Chuẩn bị file · ${humanSize(totalSize)}` }}
+              {{ zipState[0]?.state === 'building' ? `Đang chuẩn bị file... ${zipState[0]?.progress ?? 0}/${eventZipItems.length}` : `Chuẩn bị file · ${humanSize(zipTotalSize)}` }}
             </button>
-            <div v-if="zipState[0]?.state === 'building'" class="zip-hint">Đang chuẩn bị file, vui lòng đợi rồi bấm “Tải tất cả file”.</div>
+            <div v-if="zipState[0]?.state === 'building'" class="zip-hint">Đang chuẩn bị file, quá trình tải sẽ tự bắt đầu.</div>
             <div v-if="zipError[0]" class="zip-error">{{ zipError[0] }}</div>
           </template>
 
@@ -66,6 +66,7 @@
               </div>
             </div>
           </template>
+          <div class="zip-note">File ZIP — cần giải nén sau khi tải về.</div>
         </div>
       </div>
 
@@ -80,7 +81,7 @@
       <template v-else>
         <div v-for="(session, si) in sessions" :key="session.job_identifier" class="session-card">
           <!-- Collage representative (lazy loaded) -->
-          <div v-if="!isExpanded(session.job_identifier)" class="collage-wrap">
+          <div class="collage-wrap">
             <video
               v-if="repFor(session).media_type === 'video'"
               :src="mediaUrl(repFor(session))"
@@ -95,9 +96,10 @@
               <img
                 :src="mediaUrl(repFor(session))"
                 :data-img-id="repFor(session).id"
-                class="collage-media"
+                class="collage-media viewable"
                 :class="{ 'is-loaded': getImageState(repFor(session)) === 'loaded' }"
                 loading="lazy"
+                @click="openPreview(repFor(session))"
                 @load="onImgLoaded(repFor(session))"
                 @error="onImgError(repFor(session))"
               />
@@ -107,6 +109,9 @@
                 <q-btn size="xs" flat dense label="Thử lại" @click="retryImage(repFor(session))" />
               </div>
             </template>
+            <button class="expand-btn" type="button" aria-label="Xem lớn" @click="openPreview(repFor(session))">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+            </button>
           </div>
 
           <div class="session-meta">
@@ -114,107 +119,127 @@
             <span v-if="session.created_at" class="session-time">{{ formatTime(session.created_at) }}</span>
           </div>
 
-          <!-- Session videos: always visible -->
-          <div v-if="videosFor(session).length > 0" class="event-video-list">
-            <div v-for="item in videosFor(session)" :key="'video-' + item.id" class="event-video-card">
-              <video
-                :src="mediaUrl(item)"
-                :poster="thumbUrl(item) || undefined"
-                controls
-                muted
-                playsinline
-                preload="metadata"
-                class="event-video"
-              />
-              <a class="btn-download btn-download-small" :href="mediaUrl(item)" :download="downloadName(item)" @click="onDownloadClick($event, item)">
-                <DownloadIcon /> Tải
-              </a>
-            </div>
-          </div>
-
           <div class="session-actions">
             <a class="btn-download" :href="mediaUrl(repFor(session))" :download="downloadName(repFor(session))" @click="onDownloadClick($event, repFor(session))">
-              <DownloadIcon /> Tải
+              <DownloadIcon /> Tải về
             </a>
-            <button v-if="editedFor(session).length > 0" class="btn-secondary" @click="toggleDetails(session.job_identifier)">
-              {{ isExpanded(session.job_identifier) ? 'Thu gọn' : `Xem chi tiết (${editedFor(session).length})` }}
-            </button>
-            <button v-if="originalsFor(session).length > 0" class="btn-secondary" @click="toggleOriginals(session.job_identifier)">
-              {{ isOriginalsExpanded(session.job_identifier) ? 'Thu gọn' : `Ảnh gốc (${originalsFor(session).length})` }}
+            <button
+              v-if="editedFor(session).length > 0 || originalsFor(session).length > 0 || detailVideosFor(session).length > 0"
+              class="btn-secondary"
+              @click="toggleDetails(session.job_identifier)"
+            >
+              {{ isExpanded(session.job_identifier) ? 'Thu gọn' : 'Xem chi tiết' }}
             </button>
           </div>
 
-          <!-- Details: edited individual items of the session -->
-          <div v-if="isExpanded(session.job_identifier)" class="details-grid">
-            <div v-for="item in editedFor(session)" :key="item.id" class="detail-card">
-              <video
-                v-if="item.media_type === 'video'"
-                :src="mediaUrl(item)"
-                :poster="thumbUrl(item) || undefined"
-                controls
-                muted
-                playsinline
-                preload="metadata"
-                class="detail-media"
-              />
-              <template v-else>
-                <div class="detail-media-wrap">
-                  <img
+          <!-- Details: processed (edited) photos and raw originals in one panel -->
+          <div v-if="isExpanded(session.job_identifier)" class="session-details">
+            <template v-if="detailVideosFor(session).length > 0">
+              <div class="session-details-label">Video</div>
+              <div class="event-video-list">
+                <div v-for="item in detailVideosFor(session)" :key="'video-' + item.id" class="event-video-card">
+                  <video
                     :src="mediaUrl(item)"
-                    :data-img-id="item.id"
-                    class="detail-media"
-                    :class="{ 'is-loaded': getImageState(item) === 'loaded' }"
-                    loading="lazy"
-                    @load="onImgLoaded(item)"
-                    @error="onImgError(item)"
+                    :poster="thumbUrl(item) || undefined"
+                    controls
+                    muted
+                    playsinline
+                    preload="metadata"
+                    class="event-video"
                   />
-                  <div v-if="getImageState(item) === 'loading'" class="img-placeholder shimmer detail-placeholder" />
-                  <div v-else-if="getImageState(item) === 'placeholder'" class="img-placeholder detail-placeholder">
-                    <span>Đang đồng bộ...</span>
-                    <q-btn size="xs" flat dense label="Thử lại" @click="retryImage(item)" />
-                  </div>
+                  <button class="expand-btn" type="button" aria-label="Xem lớn" @click="openPreview(item, videosFor(session))">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+                  </button>
+                  <a class="btn-download btn-download-small" :href="mediaUrl(item)" :download="downloadName(item)" @click="onDownloadClick($event, item)">
+                    <DownloadIcon /> Tải về
+                  </a>
                 </div>
-              </template>
-              <a class="btn-download btn-download-small" :href="mediaUrl(item)" :download="downloadName(item)" @click="onDownloadClick($event, item)">
-                <DownloadIcon /> Tải
-              </a>
-            </div>
-          </div>
+              </div>
+            </template>
 
-          <!-- Originals: raw camera files of the session -->
-          <div v-if="isOriginalsExpanded(session.job_identifier)" class="details-grid">
-            <div v-for="item in originalsFor(session)" :key="'orig-' + item.id" class="detail-card">
-              <video
-                v-if="item.media_type === 'video' || item.media_type === 'animation'"
-                :src="originalUrl(item)"
-                controls
-                muted
-                playsinline
-                preload="metadata"
-                class="detail-media"
-              />
-              <template v-else>
-                <div class="detail-media-wrap">
-                  <img
-                    :src="originalUrl(item)"
-                    :data-orig-id="item.id"
+            <template v-if="editedFor(session).length > 0">
+              <div class="session-details-label">Ảnh chỉnh sửa</div>
+              <div class="details-grid">
+                <div v-for="item in editedFor(session)" :key="item.id" class="detail-card">
+                  <video
+                    v-if="item.media_type === 'video'"
+                    :src="mediaUrl(item)"
+                    :poster="thumbUrl(item) || undefined"
+                    controls
+                    muted
+                    playsinline
+                    preload="metadata"
                     class="detail-media"
-                    :class="{ 'is-loaded': getOrigState(item) === 'loaded' }"
-                    loading="lazy"
-                    @load="onOrigLoaded(item)"
-                    @error="onOrigError(item)"
                   />
-                  <div v-if="getOrigState(item) === 'loading'" class="img-placeholder shimmer detail-placeholder" />
-                  <div v-else-if="getOrigState(item) === 'placeholder'" class="img-placeholder detail-placeholder">
-                    <span>Đang đồng bộ...</span>
-                    <q-btn size="xs" flat dense label="Thử lại" @click="retryOrig(item)" />
-                  </div>
+                  <template v-else>
+                    <div class="detail-media-wrap">
+                      <img
+                        :src="mediaUrl(item)"
+                        :data-img-id="item.id"
+                        class="detail-media viewable"
+                        :class="{ 'is-loaded': getImageState(item) === 'loaded' }"
+                        loading="lazy"
+                        @click="openPreview(item, editedFor(session))"
+                        @load="onImgLoaded(item)"
+                        @error="onImgError(item)"
+                      />
+                      <div v-if="getImageState(item) === 'loading'" class="img-placeholder shimmer detail-placeholder" />
+                      <div v-else-if="getImageState(item) === 'placeholder'" class="img-placeholder detail-placeholder">
+                        <span>Đang đồng bộ...</span>
+                        <q-btn size="xs" flat dense label="Thử lại" @click="retryImage(item)" />
+                      </div>
+                    </div>
+                  </template>
+                  <a class="btn-download btn-download-small" :href="mediaUrl(item)" :download="downloadName(item)" @click="onDownloadClick($event, item)">
+                    <DownloadIcon /> Tải về
+                  </a>
                 </div>
-              </template>
-              <a class="btn-download btn-download-small" :href="originalUrl(item)" :download="originalDownloadName(item)" @click="onOrigDownloadClick($event, item)">
-                <DownloadIcon /> Tải
-              </a>
-            </div>
+              </div>
+            </template>
+
+            <template v-if="originalsFor(session).length > 0">
+              <div class="session-details-label">Ảnh gốc</div>
+              <div class="details-grid">
+                <div v-for="item in originalsFor(session)" :key="'orig-' + item.id" class="detail-card">
+                  <template v-if="item.media_type === 'video' || item.media_type === 'animation'">
+                    <div class="detail-media-wrap">
+                      <video
+                        :src="origPreviewUrl(item, session)"
+                        :poster="thumbUrl(item) || undefined"
+                        controls
+                        muted
+                        playsinline
+                        preload="metadata"
+                        class="detail-media detail-media--visible"
+                      />
+                    </div>
+                    <button class="orig-view-btn" type="button" @click="openOriginal(item, originalsFor(session))">Xem bản gốc</button>
+                  </template>
+                  <template v-else>
+                    <div class="detail-media-wrap">
+                      <img
+                        :src="origPreviewUrl(item, session)"
+                        :data-orig-id="item.id"
+                        class="detail-media orig-clickable"
+                        :class="{ 'is-loaded': getOrigState(item) === 'loaded' }"
+                        loading="lazy"
+                        @click="openOriginal(item, originalsFor(session))"
+                        @load="onOrigLoaded(item)"
+                        @error="onOrigError(item, session)"
+                      />
+                      <div v-if="getOrigState(item) === 'loading'" class="img-placeholder shimmer detail-placeholder" />
+                      <div v-else-if="getOrigState(item) === 'placeholder'" class="img-placeholder detail-placeholder">
+                        <span>Đang đồng bộ...</span>
+                        <q-btn size="xs" flat dense label="Thử lại" @click="retryOrig(item, session)" />
+                      </div>
+                    </div>
+                  </template>
+                  <a class="btn-download btn-download-small" :href="originalUrl(item)" :download="originalDownloadName(item)" @click="onOrigDownloadClick($event, item)">
+                    <DownloadIcon /> Tải về
+                  </a>
+                </div>
+              </div>
+            </template>
           </div>
         </div>
 
@@ -238,6 +263,54 @@
       </footer>
     </div>
 
+    <!-- Media lightbox: preview (processed) or raw original, swipe/arrows to browse -->
+    <q-dialog v-model="lightboxOpen" maximized transition-show="fade" transition-hide="fade">
+      <div
+        class="orig-lightbox"
+        @click.self="lightboxOpen = false"
+        @touchstart.passive="onLightboxTouchStart"
+        @touchend.passive="onLightboxTouchEnd"
+      >
+        <button class="orig-lightbox-close" type="button" aria-label="Close" @click="lightboxOpen = false">&times;</button>
+        <button
+          v-if="lightboxList.length > 1"
+          class="orig-lightbox-nav orig-lightbox-nav--prev"
+          type="button"
+          aria-label="Ảnh trước"
+          @click.stop="lightboxPrev"
+        >&#8249;</button>
+        <button
+          v-if="lightboxList.length > 1"
+          class="orig-lightbox-nav orig-lightbox-nav--next"
+          type="button"
+          aria-label="Ảnh tiếp theo"
+          @click.stop="lightboxNext"
+        >&#8250;</button>
+        <template v-if="lightboxCurrent">
+          <video
+            v-if="lightboxCurrent.media_type === 'video' || lightboxCurrent.media_type === 'animation'"
+            :key="'v-' + lightboxUrl(lightboxCurrent)"
+            :src="lightboxUrl(lightboxCurrent)"
+            controls
+            autoplay
+            muted
+            playsinline
+            class="orig-lightbox-media"
+          />
+          <img v-else :key="'i-' + lightboxUrl(lightboxCurrent)" :src="lightboxUrl(lightboxCurrent)" class="orig-lightbox-media" alt="" />
+          <a
+            class="orig-lightbox-download"
+            :href="lightboxDownloadUrl"
+            :download="lightboxDownloadName"
+            @click="lightboxUseOriginal ? onOrigDownloadClick($event, lightboxCurrent) : onDownloadClick($event, lightboxCurrent)"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+            Tải về
+          </a>
+        </template>
+      </div>
+    </q-dialog>
+
     <div class="version-badge">{{ BUILD_TIME }}</div>
   </q-page>
 </template>
@@ -245,7 +318,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, h } from 'vue'
 import { useRoute } from 'vue-router'
-import { buildZip, ensureSizes, humanSize, partSize, splitIntoParts, type ZipItem } from '../util/downloadZip'
+import { buildZip, ensureSizes, humanSize, partSize, splitIntoParts, triggerDownload, uniqueEntryName, type ZipItem } from '../util/downloadZip'
 
 declare global { interface Window { dataLayer?: Record<string, unknown>[] } }
 
@@ -263,10 +336,12 @@ function fixUrl(url: string): string {
 interface EventManifestItem extends ZipItem {
   urls?: string[]
   thumbnail?: string
+  unprocessed_path?: string
   original_path?: string
   original_size?: number
   original_urls?: string[]
   edited?: boolean
+  filter?: { image_filter?: string; filter_intensity?: number }
 }
 
 interface EventManifestSession {
@@ -318,7 +393,12 @@ const fatalErrorText = ref('')
 const fatalErrorSub = ref('')
 
 const expanded = ref<Record<string, boolean>>({})
-const expandedOriginals = ref<Record<string, boolean>>({})
+
+const lightboxOpen = ref(false)
+const lightboxList = ref<EventManifestItem[]>([])
+const lightboxIndex = ref(0)
+const lightboxUseOriginal = ref(false)
+const lightboxTouchStartX = ref<number | null>(null)
 
 type ZipPartState = { state: 'idle' | 'building' | 'ready'; progress: number; url?: string; filename?: string }
 const zipState = ref<Record<number, ZipPartState>>({})
@@ -328,8 +408,55 @@ const objectUrls: string[] = []
 const sessions = computed<EventManifestSession[]>(() => manifest.value?.sessions ?? [])
 const allItems = computed<EventManifestItem[]>(() => sessions.value.flatMap((s) => s.items))
 const totalItems = computed(() => allItems.value.length)
-const totalSize = computed(() => allItems.value.reduce((sum, item) => sum + (item.size ?? 0), 0))
-const zipParts = computed(() => splitIntoParts(allItems.value as ZipItem[]))
+
+function isItemEdited(item: { edited?: boolean; filter?: { image_filter?: string; filter_intensity?: number } }): boolean {
+  if (typeof item.edited === 'boolean') return item.edited
+  if (item.filter) {
+    const name = item.filter.image_filter
+    if (!name) return true
+    const intensity = item.filter.filter_intensity ?? 1
+    return name !== 'original' && intensity > 0
+  }
+  return true
+}
+
+/** Event ZIP grouped like the session ZIP: collage/edited/video/originals. */
+const eventZipItems = computed<ZipItem[]>(() => {
+  const used = new Set<string>()
+  const out: ZipItem[] = []
+  const add = (item: EventManifestItem, folder: string, path: string | undefined, size: number | undefined, name: string) => {
+    if (!path) return
+    const entry: ZipItem = {
+      id: `${folder}:${item.id}`,
+      path,
+      media_type: item.media_type,
+      entryPath: uniqueEntryName(used, folder, name, item.id),
+    }
+    if (size !== undefined) entry.size = size
+    out.push(entry)
+  }
+
+  for (const session of sessions.value) {
+    for (const item of session.items) {
+      if (item.media_type === 'collage' || item.media_type === 'animation') {
+        add(item, 'collage', item.path, item.size, downloadName(item))
+        continue
+      }
+      if (item.media_type === 'video') {
+        add(item, 'video', item.path, item.size, downloadName(item))
+        continue
+      }
+      const edited = isItemEdited(item)
+      if (edited) add(item, 'edited', item.path, item.size, downloadName(item))
+      if (item.original_path) add(item, 'originals', item.original_path, item.original_size, originalDownloadName(item))
+      else if (!edited) add(item, 'originals', item.path, item.size, downloadName(item))
+    }
+  }
+  return out
+})
+
+const zipParts = computed(() => splitIntoParts(eventZipItems.value))
+const zipTotalSize = computed(() => eventZipItems.value.reduce((sum, item) => sum + (item.size ?? 0), 0))
 
 const pendingImageCount = computed(() => {
   if (!manifestLoaded.value) return 0
@@ -357,27 +484,24 @@ function toggleDetails(id: string) {
 }
 
 function originalsFor(session: EventManifestSession): EventManifestItem[] {
-  return session.items.filter((i) => !!i.original_path)
+  return session.items.filter((i) => !!i.original_path && i.media_type !== 'video' && i.media_type !== 'animation')
 }
 
 function videosFor(session: EventManifestSession): EventManifestItem[] {
   return session.items.filter((i) => i.media_type === 'video')
 }
 
+/** Videos for the details panel; skip the one already shown as the session representative. */
+function detailVideosFor(session: EventManifestSession): EventManifestItem[] {
+  const rep = repFor(session)
+  return videosFor(session).filter((i) => i.id !== rep.id)
+}
+
 function editedFor(session: EventManifestSession): EventManifestItem[] {
   const candidates = session.items.filter(
     (i) => i.media_type !== 'collage' && i.media_type !== 'animation' && i.media_type !== 'video',
   )
-  if (!session.items.some((i) => typeof i.edited === 'boolean')) return candidates
-  return candidates.filter((i) => i.edited === true)
-}
-
-function isOriginalsExpanded(id: string): boolean {
-  return expandedOriginals.value[id] === true
-}
-
-function toggleOriginals(id: string) {
-  expandedOriginals.value[id] = !expandedOriginals.value[id]
+  return candidates.filter((i) => isItemEdited(i))
 }
 
 function repFor(session: EventManifestSession): EventManifestItem {
@@ -453,13 +577,8 @@ async function fetchEvent() {
         manifest.value = data
         manifestLoaded.value = true
         loadingPhase.value = 'gallery'
-        for (const session of data.sessions ?? []) {
-          if (expanded.value[session.job_identifier] === undefined) {
-            expanded.value[session.job_identifier] = true
-          }
-        }
         if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null }
-        void ensureSizes(items as ZipItem[])
+        void ensureSizes(eventZipItems.value)
         return
       }
       loadingPhase.value = 'retrying'
@@ -528,8 +647,95 @@ function originalUrl(item: EventManifestItem): string {
   return `./${item.original_path}`
 }
 
+/** Grid preview: selfbooth sessions use their thumbnail; collage uses unprocessed, else processed when not edited, else the raw original. */
+function sessionIsSelfbooth(session: EventManifestSession): boolean {
+  return !session.items.some(
+    (i) => i.media_type === 'collage' || i.media_type === 'animation' || !!i.unprocessed_path,
+  )
+}
+
+function origPreviewUrl(item: EventManifestItem, session: EventManifestSession): string {
+  if (sessionIsSelfbooth(session)) {
+    if (item.thumbnail) return `./${item.thumbnail}`
+    if (item.original_path) return `./${item.original_path}`
+    return mediaUrl(item)
+  }
+  if (item.unprocessed_path) return `./${item.unprocessed_path}`
+  if (!isItemEdited(item)) return mediaUrl(item)
+  if (item.original_path) return `./${item.original_path}`
+  return mediaUrl(item)
+}
+
 function originalDownloadName(item: EventManifestItem): string {
   return item.original_path?.split('/').pop() || downloadName(item)
+}
+
+const lightboxCurrent = computed(() => lightboxList.value[lightboxIndex.value] ?? null)
+
+const lightboxDownloadUrl = computed(() => {
+  const item = lightboxCurrent.value
+  if (!item) return ''
+  return lightboxUseOriginal.value ? originalUrl(item) : mediaUrl(item)
+})
+
+const lightboxDownloadName = computed(() => {
+  const item = lightboxCurrent.value
+  if (!item) return 'download'
+  return lightboxUseOriginal.value ? originalDownloadName(item) : downloadName(item)
+})
+
+function lightboxUrl(item: EventManifestItem | null): string {
+  if (!item) return ''
+  return lightboxUseOriginal.value ? originalUrl(item) : mediaUrl(item)
+}
+
+function openViewer(item: EventManifestItem, useOriginal: boolean, list: EventManifestItem[] = []) {
+  const items = list.length > 0 ? list : [item]
+  const index = items.findIndex((entry) => entry.id === item.id)
+  lightboxUseOriginal.value = useOriginal
+  lightboxList.value = items
+  lightboxIndex.value = index >= 0 ? index : 0
+  lightboxOpen.value = true
+}
+
+function openPreview(item: EventManifestItem, list: EventManifestItem[] = []) {
+  openViewer(item, false, list)
+}
+
+function openOriginal(item: EventManifestItem, list: EventManifestItem[] = []) {
+  openViewer(item, true, list)
+}
+
+function lightboxNext() {
+  if (lightboxList.value.length < 2) return
+  lightboxIndex.value = (lightboxIndex.value + 1) % lightboxList.value.length
+}
+
+function lightboxPrev() {
+  if (lightboxList.value.length < 2) return
+  lightboxIndex.value = (lightboxIndex.value - 1 + lightboxList.value.length) % lightboxList.value.length
+}
+
+function onLightboxTouchStart(event: TouchEvent) {
+  lightboxTouchStartX.value = event.changedTouches[0]?.clientX ?? null
+}
+
+function onLightboxTouchEnd(event: TouchEvent) {
+  const startX = lightboxTouchStartX.value
+  lightboxTouchStartX.value = null
+  if (startX === null) return
+  const endX = event.changedTouches[0]?.clientX ?? startX
+  const deltaX = endX - startX
+  if (Math.abs(deltaX) < 50) return
+  if (deltaX < 0) lightboxNext()
+  else lightboxPrev()
+}
+
+function onLightboxKeydown(event: KeyboardEvent) {
+  if (!lightboxOpen.value) return
+  if (event.key === 'ArrowRight') lightboxNext()
+  else if (event.key === 'ArrowLeft') lightboxPrev()
+  else if (event.key === 'Escape') lightboxOpen.value = false
 }
 
 function isIOS(): boolean {
@@ -581,6 +787,7 @@ async function prepareZip(partIndex: number) {
     const suffix = zipParts.value.length > 1 ? `_part${partIndex + 1}` : ''
     const filename = `moc-event_${eventId.value ?? 'event'}${suffix}.zip`
     zipState.value[partIndex] = { state: 'ready', progress: part.length, url, filename }
+    triggerDownload(url, filename)
     if (failed > 0) zipError.value[partIndex] = `${failed} tệp không tải được và đã bỏ qua.`
   } catch (err) {
     console.error('zip build failed', err)
@@ -621,7 +828,7 @@ function onOrigLoaded(item: EventManifestItem) {
   imageStates.value[key] = { state: 'loaded', retries: 0 }
 }
 
-function onOrigError(item: EventManifestItem) {
+function onOrigError(item: EventManifestItem, session: EventManifestSession) {
   const key = 'orig:' + item.id
   const current = imageStates.value[key] ?? { state: 'loading' as ImageState, retries: 0 }
   const nextRetry = current.retries + 1
@@ -629,15 +836,15 @@ function onOrigError(item: EventManifestItem) {
   imageStates.value[key] = { state, retries: nextRetry }
 
   const delay = IMAGE_RETRY_DELAYS[nextRetry - 1] ?? IMAGE_RETRY_INTERVAL_MS
-  scheduleRetry(key, originalUrl(item), `img[data-orig-id="${item.id}"]`, delay)
+  scheduleRetry(key, origPreviewUrl(item, session), `img[data-orig-id="${item.id}"]`, delay)
 }
 
-function retryOrig(item: EventManifestItem) {
+function retryOrig(item: EventManifestItem, session: EventManifestSession) {
   const key = 'orig:' + item.id
   clearRetryTimer(key)
   imageStates.value[key] = { state: 'loading', retries: 0 }
   const el = document.querySelector<HTMLImageElement>(`img[data-orig-id="${item.id}"]`)
-  if (el) el.src = withCacheBust(originalUrl(item))
+  if (el) el.src = withCacheBust(origPreviewUrl(item, session))
 }
 
 function restartLoading() {
@@ -647,7 +854,6 @@ function restartLoading() {
   manifest.value = null
   imageStates.value = {}
   expanded.value = {}
-  expandedOriginals.value = {}
   clearAllRetryTimers()
   if (!refreshTimer) {
     void fetchEvent()
@@ -660,6 +866,7 @@ function stopPolling() {
 }
 
 onMounted(() => {
+  window.addEventListener('keydown', onLightboxKeydown)
   void loadBrand()
   if (eventId.value) {
     void fetchEvent()
@@ -670,6 +877,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopPolling()
   clearAllRetryTimers()
+  window.removeEventListener('keydown', onLightboxKeydown)
   for (const url of objectUrls) URL.revokeObjectURL(url)
 })
 </script>
@@ -749,6 +957,7 @@ onBeforeUnmount(() => {
 .zip-part { display: flex; flex-direction: column; align-items: stretch; }
 .zip-hint { color: #6B8299; font-size: 0.75rem; margin-top: 6px; text-align: center; }
 .zip-error { color: #B23A3A; font-size: 0.75rem; margin-top: 4px; }
+.zip-note { color: #6B8299; font-size: 0.75rem; margin-top: 8px; text-align: center; }
 
 /* ── Session card ── */
 .session-card {
@@ -774,13 +983,20 @@ onBeforeUnmount(() => {
 .session-actions .btn-download { flex: 1; }
 .session-actions .btn-secondary { flex: 1; }
 .event-video-list { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 12px; }
-.event-video-card { display: flex; flex-direction: column; gap: 8px; }
+.event-video-card { position: relative; display: flex; flex-direction: column; gap: 8px; }
 .event-video { width: 100%; display: block; border-radius: 12px; background: #000; }
 
 /* ── Details grid ── */
+.session-details {
+  margin-top: 12px; padding-top: 12px; border-top: 1px dashed rgba(169,204,227,0.5);
+}
+.session-details-label {
+  font-size: 0.8rem; font-weight: 600; letter-spacing: 0.3px;
+  color: #6B8299; text-transform: uppercase; margin-bottom: 8px;
+}
+.session-details-label:not(:first-child) { margin-top: 14px; }
 .details-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px;
-  margin-top: 12px; padding-top: 12px; border-top: 1px dashed rgba(169,204,227,0.5);
 }
 .detail-card { display: flex; flex-direction: column; }
 .detail-media-wrap { position: relative; min-height: 120px; }
@@ -791,6 +1007,51 @@ onBeforeUnmount(() => {
   background: #e8ecf1;
 }
 .detail-placeholder.shimmer { background: linear-gradient(90deg, #e2e8f0 25%, #f0f4f8 50%, #e2e8f0 75%); background-size: 200% 100%; }
+.detail-media--visible { opacity: 1; }
+
+/* ── Originals preview / lightbox ── */
+.orig-clickable, .viewable { cursor: zoom-in; }
+.expand-btn {
+  position: absolute; top: 12px; right: 12px; z-index: 3;
+  width: 36px; height: 36px; border-radius: 50%; border: none;
+  background: rgba(0,0,0,0.45); color: #fff; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.expand-btn:active { opacity: 0.8; }
+.orig-view-btn {
+  margin-top: 6px; padding: 6px 10px; border: 1px solid rgba(169,204,227,0.5);
+  border-radius: 16px; background: rgba(255,255,255,0.8); color: #2D2D2D;
+  font-size: 0.75rem; font-weight: 600; cursor: pointer;
+}
+.orig-lightbox {
+  position: relative;
+  width: 100vw; height: 100vh; background: rgba(0,0,0,0.92);
+  display: flex; align-items: center; justify-content: center; padding: 16px 16px 84px; box-sizing: border-box;
+  touch-action: pan-y;
+}
+.orig-lightbox-media { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+.orig-lightbox-close {
+  position: absolute; top: 12px; right: 16px; z-index: 2;
+  width: 40px; height: 40px; border-radius: 50%; border: none;
+  background: rgba(255,255,255,0.15); color: #fff; font-size: 26px; line-height: 1;
+  cursor: pointer;
+}
+.orig-lightbox-nav {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 2;
+  width: 44px; height: 44px; border-radius: 50%; border: none;
+  background: rgba(255,255,255,0.15); color: #fff; font-size: 30px; line-height: 1;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.orig-lightbox-nav--prev { left: 12px; }
+.orig-lightbox-nav--next { right: 12px; }
+.orig-lightbox-download {
+  position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 11px 26px; border-radius: 24px; text-decoration: none;
+  background: linear-gradient(135deg, #A9CCE3, #FED7C3); color: #2D2D2D;
+  font-size: 0.95rem; font-weight: 700; box-shadow: 0 2px 16px rgba(169,204,227,0.35);
+}
+.orig-lightbox-download:active { opacity: 0.85; transform: translateX(-50%) scale(0.97); }
 
 .sync-status {
   display: flex; align-items: center; gap: 8px; justify-content: center;

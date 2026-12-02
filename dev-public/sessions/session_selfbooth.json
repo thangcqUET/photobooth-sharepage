@@ -1,0 +1,30 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-0000000000d1",
+    "media_type": "image",
+    "path": "sessions/edited-1.jpg",
+    "size": 15642,
+    "created_at": null,
+    "urls": [],
+    "session_mode": "selfbooth",
+    "thumbnail": "sessions/selfbooth-1.thumb.jpg",
+    "original_path": "sessions/original-1.jpg",
+    "original_size": 13773,
+    "original_urls": [],
+    "edited": false
+  },
+  {
+    "id": "00000000-0000-4000-8000-0000000000d2",
+    "media_type": "image",
+    "path": "sessions/edited-2.jpg",
+    "size": 15943,
+    "created_at": null,
+    "urls": [],
+    "session_mode": "selfbooth",
+    "thumbnail": "sessions/selfbooth-2.thumb.jpg",
+    "original_path": "sessions/original-2.jpg",
+    "original_size": 14001,
+    "original_urls": [],
+    "edited": false
+  }
+]

@@ -24,7 +24,7 @@
   "BTN_RETRY": "Retry",
   "TITLE_YOUR_PHOTOS": "Your Photos",
   "MSG_LOADING": "Loading...",
-  "BTN_DOWNLOAD": "Download Photo",
+  "BTN_DOWNLOAD": "Download",
   "BTN_SHARE": "Share with friends",
   "MSG_SHARE_TITLE": "Check out my photobooth photos!",
   "MSG_COPY_LINK": "Copy Link",
@@ -36,5 +36,17 @@
   "MSG_IMAGE_SYNCING_SHORT": "Uploading...",
   "MSG_NO_HERO": "No collage available",
   "MSG_NO_ADDITIONAL_PHOTOS": "No additional photos",
-  "MSG_IMAGES_STILL_SYNCING": "{count} images still uploading, please wait..."
+  "MSG_IMAGES_STILL_SYNCING": "{count} images still uploading, please wait...",
+  "BTN_VIEW_ORIGINAL": "View original",
+  "BTN_VIEW_LARGE": "View larger",
+  "BTN_DOWNLOAD_ALL": "Download all",
+  "BTN_DOWNLOAD_PART": "Download part {index}",
+  "MSG_ZIP_PREPARING": "Preparing file... {done}/{total}",
+  "MSG_ZIP_PARTS_LABEL": "Large file — download in parts ({count} parts):",
+  "MSG_ZIP_HINT": "Preparing the file, the download will start automatically.",
+  "MSG_ZIP_ERROR": "Could not build the ZIP, please try again.",
+  "MSG_ZIP_SKIPPED": "{count} files could not be downloaded and were skipped.",
+  "MSG_ZIP_UNZIP_NOTE": "ZIP file — extract it after downloading.",
+  "BTN_PREV": "Previous",
+  "BTN_NEXT": "Next"
 }

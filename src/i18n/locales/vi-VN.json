@@ -30,7 +30,7 @@
   "BTN_RETRY": "Thử lại",
   "TITLE_YOUR_PHOTOS": "Ảnh của bạn",
   "MSG_LOADING": "Đang tải...",
-  "BTN_DOWNLOAD": "Tải ảnh về",
+  "BTN_DOWNLOAD": "Tải về",
   "BTN_SHARE": "Chia sẻ với bạn bè",
   "MSG_SHARE_TITLE": "Xem ảnh chụp của tôi tại Mộc Photobooth!",
   "MSG_COPY_LINK": "Sao chép link",
@@ -42,5 +42,17 @@
   "MSG_IMAGE_SYNCING_SHORT": "Đang tải lên...",
   "MSG_NO_HERO": "Chưa có ảnh collage",
   "MSG_NO_ADDITIONAL_PHOTOS": "Chưa có ảnh bổ sung",
-  "MSG_IMAGES_STILL_SYNCING": "{count} ảnh đang được tải lên, vui lòng đợi..."
+  "MSG_IMAGES_STILL_SYNCING": "{count} ảnh đang được tải lên, vui lòng đợi...",
+  "BTN_VIEW_ORIGINAL": "Xem bản gốc",
+  "BTN_VIEW_LARGE": "Xem ảnh lớn",
+  "BTN_DOWNLOAD_ALL": "Tải tất cả",
+  "BTN_DOWNLOAD_PART": "Tải phần {index}",
+  "MSG_ZIP_PREPARING": "Đang chuẩn bị file... {done}/{total}",
+  "MSG_ZIP_PARTS_LABEL": "File lớn — tải theo từng phần ({count} phần):",
+  "MSG_ZIP_HINT": "Đang chuẩn bị file, quá trình tải sẽ tự bắt đầu.",
+  "MSG_ZIP_ERROR": "Không tạo được ZIP, vui lòng thử lại.",
+  "MSG_ZIP_SKIPPED": "{count} tệp không tải được và đã bỏ qua.",
+  "MSG_ZIP_UNZIP_NOTE": "File ZIP — cần giải nén sau khi tải về.",
+  "BTN_PREV": "Ảnh trước",
+  "BTN_NEXT": "Ảnh tiếp theo"
 }

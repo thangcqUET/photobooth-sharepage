@@ -7,10 +7,35 @@ export interface ZipItem {
   size?: number
   thumbnail?: string
   created_at?: string | null
+  entryPath?: string
 }
 
 export const ZIP_PART_THRESHOLD_BYTES = 400 * 1024 * 1024
 const FETCH_CONCURRENCY = 4
+
+/** Build a unique ZIP entry path inside a folder, appending the id on collisions. */
+export function uniqueEntryName(used: Set<string>, folder: string, name: string, id: string): string {
+  let entry = `${folder}/${name}`
+  if (used.has(entry)) {
+    const dot = name.lastIndexOf('.')
+    const base = dot > 0 ? name.slice(0, dot) : name
+    const ext = dot > 0 ? name.slice(dot) : ''
+    entry = `${folder}/${base}-${id}${ext}`
+  }
+  used.add(entry)
+  return entry
+}
+
+/** Trigger a browser download for an existing object URL. */
+export function triggerDownload(url: string, filename: string): void {
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.rel = 'noopener'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+}
 
 export function humanSize(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 MB'
@@ -95,7 +120,7 @@ export async function buildZip(items: ZipItem[], onProgress?: (done: number, tot
       if (!item) break
       try {
         const bytes = await fetchBytes('./' + item.path)
-        entries[fileNameFor(item.path)] = [bytes, { level: 0 }]
+        entries[item.entryPath ?? fileNameFor(item.path)] = [bytes, { level: 0 }]
       } catch {
         failed += 1
       } finally {
