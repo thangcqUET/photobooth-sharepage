@@ -433,6 +433,7 @@ let refreshTimer: ReturnType<typeof setInterval> | null = null
 
 type ImageState = 'loading' | 'loaded' | 'placeholder'
 const imageStates = ref<Record<string, { state: ImageState; retries: number }>>({})
+const origFallback = ref<Record<string, boolean>>({})
 const IMAGE_QUICK_RETRIES = 3
 const IMAGE_RETRY_DELAYS = [2000, 5000, 10000]
 const IMAGE_RETRY_INTERVAL_MS = 15000
@@ -666,8 +667,7 @@ function origPreviewUrl(item: SessionManifestItem): string {
     if (item.original_path) return `./${item.original_path}`
     return mediaUrl(item)
   }
-  if (item.unprocessed_path) return `./${item.unprocessed_path}`
-  if (!isItemEdited(item)) return mediaUrl(item)
+  if (item.unprocessed_path && !origFallback.value[item.id]) return `./${item.unprocessed_path}`
   if (item.original_path) return `./${item.original_path}`
   return mediaUrl(item)
 }
@@ -814,6 +814,15 @@ function onOrigLoaded(item: SessionManifestItem) {
 
 function onOrigError(item: SessionManifestItem) {
   const key = 'orig:' + item.id
+  if (item.session_mode !== 'selfbooth' && !origFallback.value[item.id] && item.unprocessed_path && item.original_path) {
+    origFallback.value[item.id] = true
+    clearRetryTimer(key)
+    imageStates.value[key] = { state: 'loading', retries: 0 }
+    const el = document.querySelector<HTMLImageElement>(`img[data-orig-id="${item.id}"]`)
+    if (el) el.src = withCacheBust(origPreviewUrl(item))
+    return
+  }
+
   const current = imageStates.value[key] ?? { state: 'loading' as ImageState, retries: 0 }
   const nextRetry = current.retries + 1
   const state: ImageState = nextRetry <= IMAGE_QUICK_RETRIES ? 'loading' : 'placeholder'
@@ -867,6 +876,7 @@ function restartLoading() {
   manifestLoaded.value = false
   sessionItems.value = []
   imageStates.value = {}
+  origFallback.value = {}
   zipState.value = {}
   zipError.value = {}
   for (const url of objectUrls) URL.revokeObjectURL(url)

@@ -3,6 +3,9 @@ import { zip, type AsyncZippable } from 'fflate'
 export interface ZipItem {
   id: string
   path: string
+  /** Optional secondary paths tried when the primary file is not available yet. */
+  fallbackPath?: string
+  fallbackPaths?: string[]
   media_type: string
   size?: number
   thumbnail?: string
@@ -119,7 +122,19 @@ export async function buildZip(items: ZipItem[], onProgress?: (done: number, tot
       const item = queue.shift()
       if (!item) break
       try {
-        const bytes = await fetchBytes('./' + item.path)
+        let bytes: Uint8Array | null = null
+        const candidates = [item.path, item.fallbackPath, ...(item.fallbackPaths || [])].filter(
+          (path, index, all): path is string => Boolean(path) && all.indexOf(path) === index,
+        )
+        for (const candidate of candidates) {
+          try {
+            bytes = await fetchBytes('./' + candidate)
+            break
+          } catch {
+            // try next fallback
+          }
+        }
+        if (!bytes) throw new Error('all paths failed')
         entries[item.entryPath ?? fileNameFor(item.path)] = [bytes, { level: 0 }]
       } catch {
         failed += 1

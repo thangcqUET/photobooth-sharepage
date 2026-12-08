@@ -32,7 +32,7 @@
       <!-- Event title + bulk download -->
       <div class="event-title">
         <div class="event-name">{{ manifest?.event.name || 'Sự kiện' }}</div>
-        <div v-if="manifest" class="event-meta">{{ formatDate(manifest.event.started_at) }} · {{ totalItems }} mục</div>
+        <div v-if="manifest" class="event-meta">{{ formatDate(manifest.event.started_at, displayTimezone) }} · {{ totalItems }} mục</div>
         <div v-if="manifest?.event.description" class="event-description">{{ manifest.event.description }}</div>
 
         <!-- Bulk zip download: one part or several parts -->
@@ -116,7 +116,7 @@
 
           <div class="session-meta">
             <span class="session-label">Lượt chụp {{ sessions.length - si }}</span>
-            <span v-if="session.created_at" class="session-time">{{ formatTime(session.created_at) }}</span>
+            <span v-if="session.created_at" class="session-time">{{ formatTime(session.created_at, displayTimezone) }}</span>
           </div>
 
           <div class="session-actions">
@@ -351,13 +351,23 @@ interface EventManifestSession {
 }
 
 interface EventManifest {
-  event: { id: string; name: string; description?: string; status: string; started_at: string; ended_at: string | null }
+  event: {
+    id: string
+    name: string
+    description?: string
+    status: string
+    started_at: string
+    ended_at: string | null
+    timezone?: string
+  }
+  generated_at?: string | null
   sessions: EventManifestSession[]
 }
 
 interface BrandData {
   brand_name: string
   partner_name: string
+  timezone?: string
   logo: { image_url: string; width: number; height: number }
   social: { facebook: string; instagram: string; tiktok: string; website: string }
   footer_text: string
@@ -366,6 +376,7 @@ interface BrandData {
 const DEFAULT_BRAND: BrandData = {
   brand_name: 'Mộc Photobooth',
   partner_name: '',
+  timezone: 'Asia/Ho_Chi_Minh',
   logo: { image_url: '', width: 48, height: 48 },
   social: { facebook: '', instagram: '', tiktok: '', website: '' },
   footer_text: 'Powered by Mộc Photobooth',
@@ -379,11 +390,12 @@ const manifestLoaded = ref(false)
 const loadingPhase = ref<'skeleton' | 'retrying' | 'gallery' | 'error_fatal'>('skeleton')
 const retryCount = ref(0)
 const MAX_RETRIES = 40
-const POLL_INTERVAL_MS = 3000
+const POLL_INTERVAL_MS = 10000
 let refreshTimer: ReturnType<typeof setInterval> | null = null
 
 type ImageState = 'loading' | 'loaded' | 'placeholder'
 const imageStates = ref<Record<string, { state: ImageState; retries: number }>>({})
+const origFallback = ref<Record<string, boolean>>({})
 const IMAGE_QUICK_RETRIES = 3
 const IMAGE_RETRY_DELAYS = [2000, 5000, 10000]
 const IMAGE_RETRY_INTERVAL_MS = 15000
@@ -424,7 +436,14 @@ function isItemEdited(item: { edited?: boolean; filter?: { image_filter?: string
 const eventZipItems = computed<ZipItem[]>(() => {
   const used = new Set<string>()
   const out: ZipItem[] = []
-  const add = (item: EventManifestItem, folder: string, path: string | undefined, size: number | undefined, name: string) => {
+  const add = (
+    item: EventManifestItem,
+    folder: string,
+    path: string | undefined,
+    size: number | undefined,
+    name: string,
+    fallbackPaths?: string[],
+  ) => {
     if (!path) return
     const entry: ZipItem = {
       id: `${folder}:${item.id}`,
@@ -432,6 +451,8 @@ const eventZipItems = computed<ZipItem[]>(() => {
       media_type: item.media_type,
       entryPath: uniqueEntryName(used, folder, name, item.id),
     }
+    const fallbacks = (fallbackPaths || []).filter((fallback) => fallback && fallback !== path)
+    if (fallbacks.length > 0) entry.fallbackPaths = [...new Set(fallbacks)]
     if (size !== undefined) entry.size = size
     out.push(entry)
   }
@@ -446,10 +467,27 @@ const eventZipItems = computed<ZipItem[]>(() => {
         add(item, 'video', item.path, item.size, downloadName(item))
         continue
       }
+
       const edited = isItemEdited(item)
       if (edited) add(item, 'edited', item.path, item.size, downloadName(item))
-      if (item.original_path) add(item, 'originals', item.original_path, item.original_size, originalDownloadName(item))
-      else if (!edited) add(item, 'originals', item.path, item.size, downloadName(item))
+
+      // Originals are added independently of the edited/processed entry.
+      // If the camera original has not been uploaded yet, fall back to the
+      // full-resolution processed input so the bulk ZIP never silently loses photos.
+      if (item.original_path) {
+        add(
+          item,
+          'originals',
+          item.original_path,
+          item.original_size,
+          originalDownloadName(item),
+          [item.unprocessed_path, item.path].filter((path): path is string => Boolean(path)),
+        )
+      } else if (item.unprocessed_path) {
+        add(item, 'originals', item.unprocessed_path, undefined, downloadName({ ...item, path: item.unprocessed_path }), [item.path])
+      } else if (!edited) {
+        add(item, 'originals', item.path, item.size, downloadName(item))
+      }
     }
   }
   return out
@@ -539,18 +577,28 @@ function scheduleRetry(key: string, url: string, selector: string, delay: number
   retryTimers.set(key, timer)
 }
 
-function formatDate(value: string | null): string {
+const displayTimezone = computed(() => manifest.value?.event.timezone || brand.value.timezone || 'Asia/Ho_Chi_Minh')
+
+function formatDate(value: string | null, timezone?: string): string {
   if (!value) return ''
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleDateString('vi-VN')
+  try {
+    return new Intl.DateTimeFormat('vi-VN', { timeZone: timezone || displayTimezone.value, dateStyle: 'short' }).format(d)
+  } catch {
+    return d.toLocaleDateString('vi-VN')
+  }
 }
 
-function formatTime(value: string | null): string {
+function formatTime(value: string | null, timezone?: string): string {
   if (!value) return ''
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+  try {
+    return new Intl.DateTimeFormat('vi-VN', { timeZone: timezone || displayTimezone.value, hour: '2-digit', minute: '2-digit' }).format(d)
+  } catch {
+    return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+  }
 }
 
 async function loadBrand() {
@@ -568,7 +616,9 @@ async function loadBrand() {
 async function fetchEvent() {
   if (!eventId.value) return
   try {
-    const resp = await fetch(`events/event_${eventId.value}.json?v=${Date.now()}`, { cache: 'no-store' })
+    // No per-poll query-string bust: CloudFront serves the manifest from its short-lived
+    // edge cache (Cache-Control max-age set by the backend) and refreshes automatically.
+    const resp = await fetch(`events/event_${eventId.value}.json`, { cache: 'no-store' })
 
     if (resp.ok) {
       const data = (await resp.json()) as EventManifest
@@ -577,16 +627,20 @@ async function fetchEvent() {
         manifest.value = data
         manifestLoaded.value = true
         loadingPhase.value = 'gallery'
-        if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null }
+        retryCount.value = 0
         void ensureSizes(eventZipItems.value)
+        // Keep polling while the event is active so new photos appear automatically.
+        if (data.event?.status !== 'active') stopPolling()
         return
       }
+      if (manifestLoaded.value) return
       loadingPhase.value = 'retrying'
       retryCount.value++
       return
     }
 
     if (resp.status === 404 || resp.status === 403) {
+      if (manifestLoaded.value) return
       if (retryCount.value < MAX_RETRIES) {
         loadingPhase.value = 'retrying'
         retryCount.value++
@@ -603,6 +657,7 @@ async function fetchEvent() {
 
     throw new Error(`HTTP ${resp.status}`)
   } catch (err) {
+    if (manifestLoaded.value) return
     if (retryCount.value < MAX_RETRIES) {
       loadingPhase.value = 'retrying'
       retryCount.value++
@@ -660,8 +715,7 @@ function origPreviewUrl(item: EventManifestItem, session: EventManifestSession):
     if (item.original_path) return `./${item.original_path}`
     return mediaUrl(item)
   }
-  if (item.unprocessed_path) return `./${item.unprocessed_path}`
-  if (!isItemEdited(item)) return mediaUrl(item)
+  if (item.unprocessed_path && !origFallback.value[item.id]) return `./${item.unprocessed_path}`
   if (item.original_path) return `./${item.original_path}`
   return mediaUrl(item)
 }
@@ -830,6 +884,15 @@ function onOrigLoaded(item: EventManifestItem) {
 
 function onOrigError(item: EventManifestItem, session: EventManifestSession) {
   const key = 'orig:' + item.id
+  if (!sessionIsSelfbooth(session) && !origFallback.value[item.id] && item.unprocessed_path && item.original_path) {
+    origFallback.value[item.id] = true
+    clearRetryTimer(key)
+    imageStates.value[key] = { state: 'loading', retries: 0 }
+    const el = document.querySelector<HTMLImageElement>(`img[data-orig-id="${item.id}"]`)
+    if (el) el.src = withCacheBust(origPreviewUrl(item, session))
+    return
+  }
+
   const current = imageStates.value[key] ?? { state: 'loading' as ImageState, retries: 0 }
   const nextRetry = current.retries + 1
   const state: ImageState = nextRetry <= IMAGE_QUICK_RETRIES ? 'loading' : 'placeholder'
@@ -853,11 +916,12 @@ function restartLoading() {
   manifestLoaded.value = false
   manifest.value = null
   imageStates.value = {}
+  origFallback.value = {}
   expanded.value = {}
   clearAllRetryTimers()
   if (!refreshTimer) {
     void fetchEvent()
-    refreshTimer = setInterval(() => { if (!manifestLoaded.value) void fetchEvent() }, POLL_INTERVAL_MS)
+    refreshTimer = setInterval(() => void fetchEvent(), POLL_INTERVAL_MS)
   }
 }
 
@@ -870,7 +934,7 @@ onMounted(() => {
   void loadBrand()
   if (eventId.value) {
     void fetchEvent()
-    refreshTimer = setInterval(() => { if (!manifestLoaded.value) void fetchEvent() }, POLL_INTERVAL_MS)
+    refreshTimer = setInterval(() => void fetchEvent(), POLL_INTERVAL_MS)
   }
 })
 

@@ -54,7 +54,9 @@ export default defineConfig((ctx) => {
       // ignorePublicFolder: true,
       // minify: false,
       // polyfillModulePreload: true,
-      distDir: '../photobooth-app/src/web/sharepage/',
+      // Release build target. Override with SHAREPAGE_DIST_DIR (used by release.ps1)
+      // so the build never lands in a stale clone of the app repo.
+      distDir: process.env.SHAREPAGE_DIST_DIR ?? '../photobooth-app-win/moc-photobooth-app/src/web/sharepage/',
       extendViteConf(viteConf) {
         // During dev, serve mock data from dev-public/ for local testing.
         // Production build uses public/ which contains only real assets.
